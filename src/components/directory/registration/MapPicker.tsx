@@ -57,14 +57,16 @@ export default function MapPicker({
         src={`https://www.openstreetmap.org/export/embed.html?bbox=${longitude - 0.01}%2C${latitude - 0.01}%2C${longitude + 0.01}%2C${latitude + 0.01}&layer=mapnik&marker=${latitude}%2C${longitude}`}
         sx={{
           width: "100%",
-          height: 300,
+          height: 460,
           border: "1px solid",
           borderColor: "divider",
           borderRadius: 2,
         }}
       />
       <Typography variant="caption" color="text.secondary">
-        Ajustá latitud/longitud para marcar la ubicación exacta.
+        Ajustá latitud/longitud para marcar la ubicación exacta. Ajusta la
+        latitud y longitud o presiona &quot;Mi ubicación&quot; para marcar el
+        punto exacto.
       </Typography>
     </Box>
   );

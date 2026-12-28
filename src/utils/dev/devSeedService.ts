@@ -264,7 +264,7 @@ export async function seedDevDataWeb(): Promise<WebSeedResult> {
       {
         name: "Chequeo de Invierno 2026",
         bannerText:
-          "¡Prepará tu auto para el frío! Descuentos en baterías y frenos",
+          "¡Prepara tu vehículo para el frío! Descuentos en baterías y frenos",
         categoryIds: ["bateria", "frenos", "motor"],
         active: true,
         startsAt: Timestamp.fromDate(now),

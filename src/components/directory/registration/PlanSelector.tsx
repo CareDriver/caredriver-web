@@ -46,7 +46,7 @@ export default function PlanSelector({ value, onChange }: PlanSelectorProps) {
   return (
     <Box>
       <Typography variant="h6" sx={{ fontWeight: 700, mb: 2 }}>
-        Elegí tu plan
+        Elige tu plan
       </Typography>
       <Box
         sx={{

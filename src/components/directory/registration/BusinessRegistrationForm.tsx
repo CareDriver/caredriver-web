@@ -388,6 +388,7 @@ export default function BusinessRegistrationForm() {
         <Typography variant="body2" color="text.secondary" sx={{ mb: 4 }}>
           Si elegiste un plan pago, vas a poder subir el comprobante QR desde tu
           panel de negocio una vez aprobada la solicitud.
+          Podrás subir tu comprobante de pago desde el panel una vez aprobada la solicitud.
         </Typography>
         <Box sx={{ display: "flex", gap: 2, justifyContent: "center" }}>
           <Button
@@ -691,7 +692,7 @@ export default function BusinessRegistrationForm() {
         <Section title="Código de referido (opcional)">
           <TextField
             fullWidth
-            placeholder="Si alguien te lo pasó, cargalo acá."
+            placeholder="Código de referido (si tienes uno)"
             value={referralCode}
             onChange={(e) => setReferralCode(e.target.value)}
           />
