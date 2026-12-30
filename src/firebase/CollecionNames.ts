@@ -25,4 +25,6 @@ export enum Collections {
   ProposalTow = "proposals-tow",
   ProposalCarWash = "proposals-car-wash",
   AdminSettings = "admin-settings",
+  Notifications = "notifications",
+  TermsAcceptances = "termsAcceptances",
 }

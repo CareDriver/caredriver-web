@@ -14,6 +14,7 @@ import ServicesOption from "../sidebar_options/ServicesOption";
 import AdminPricingSettingsOption from "../sidebar_options/AdminPricingSettingsOption";
 import ProviderMapOption from "../sidebar_options/ProviderMapOption";
 import NearbyProvidersOption from "../sidebar_options/NearbyProvidersOption";
+import MetricsOption from "../sidebar_options/MetricsOption";
 
 const AdminSideBar = ({
   pathname,
@@ -33,6 +34,7 @@ const AdminSideBar = ({
         Registros
       </span>
       <li className="sidebar-options">
+        <MetricsOption pathname={pathname} />
         <UsersOption pathname={pathname} />
         <AddNewUserOption pathname={pathname} />
         <RedirectToService />

@@ -34,7 +34,8 @@
     "react-infinite-scroll-component": "^6.1.0",
     "react-international-phone": "^4.2.6",
     "react-toastify": "^10.0.5",
-    "react-webcam": "^7.2.0"
+    "react-webcam": "^7.2.0",
+    "recharts": "^3.11.3"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3",
