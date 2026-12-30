@@ -7,6 +7,36 @@ import { Services } from "@/interfaces/Services";
 
 export type MetricsDateRange = "7d" | "30d" | "90d" | "all";
 
+/**
+ * Test/internal accounts whose service requests are excluded from metrics.
+ */
+export const EXCLUDED_TEST_EMAILS = new Set<string>([
+  "fabianromcla1304@gmail.com",
+  "fabian@caredriver.app",
+  "test@caredriver.app",
+  "test1@caredriver.app",
+  "correoejemplo12353@gmail.com",
+]);
+
+function normalizeEmail(email: unknown): string {
+  return typeof email === "string" ? email.trim().toLowerCase() : "";
+}
+
+function isDevTagged(d: Record<string, unknown>): boolean {
+  const envVal =
+    typeof d.environment === "string"
+      ? d.environment.trim().toLowerCase()
+      : typeof d.env === "string"
+        ? d.env.trim().toLowerCase()
+        : "";
+  return (
+    envVal === "dev" ||
+    d.dev === true ||
+    d.isDev === true ||
+    d.isDevMock === true
+  );
+}
+
 export interface RawDriverService {
   id: string;
   userId?: string;
@@ -99,6 +129,9 @@ export interface RawMetricsDataset {
   termsAcceptances: RawTermsAcceptance[];
   notifications: RawNotificationPool[];
   availableLocations: string[];
+  excludedServicesCount: number;
+  excludedByTestEmailCount: number;
+  excludedByDevTagCount: number;
 }
 
 export interface ServiceStatusBucket {
@@ -350,92 +383,8 @@ export async function fetchAllDriverMetricsRaw(): Promise<RawMetricsDataset> {
 
   const locationSet = new Set<string>();
 
-  const driverServices: RawDriverService[] = servicesSnap.docs.map(
-    (docSnap) => {
-      const d = docSnap.data();
-      const loc =
-        typeof d.location === "string" && d.location.trim()
-          ? d.location.trim()
-          : "";
-      if (loc) locationSet.add(loc);
-      return {
-        id: docSnap.id,
-        userId:
-          typeof d.userId === "string" ? d.userId : d.requestUserData?.userId,
-        serviceUserId:
-          typeof d.serviceUserId === "string" ? d.serviceUserId : "",
-        location: loc,
-        isImmediate: d.isImmediate !== false,
-        isRequestActive: Boolean(d.isRequestActive),
-        accepted: Boolean(d.accepted),
-        started: Boolean(d.started),
-        finished: Boolean(d.finished),
-        canceled: Boolean(d.canceled),
-        canceledBy: typeof d.canceledBy === "string" ? d.canceledBy : undefined,
-        quickAssign: Boolean(d.quickAssign),
-        serviceUserOnTheWay: Boolean(d.serviceUserOnTheWay),
-        serviceUserArrived: Boolean(d.serviceUserArrived),
-        priceAmount: safeNumber(d.price?.amount),
-        paymentMethod:
-          typeof d.price?.method === "string" ? d.price.method : "cash",
-        createdAtMs: toMillis(d.createdAt),
-        acceptedAtMs: toMillis(d.acceptedAt),
-        startedAtMs: toMillis(d.startedAt),
-        finishedAtMs: toMillis(d.finishedAt),
-        canceledAtMs: toMillis(d.canceledAt),
-      };
-    },
-  );
-
-  const driverProposals: RawDriverProposal[] = proposalsSnap.docs.map(
-    (docSnap) => {
-      const d = docSnap.data();
-      return {
-        id: docSnap.id,
-        serviceId: typeof d.serviceId === "string" ? d.serviceId : undefined,
-        userServiceId:
-          typeof d.userServiceId === "string" ? d.userServiceId : undefined,
-        offeredAmount: safeNumber(d.offeredPrice?.amount ?? d.offeredPrice),
-        arrivedAt: safeNumber(d.arrivedAt),
-        canceled: Boolean(d.canceled),
-        rejected: Boolean(d.rejected),
-        createdAtMs: toMillis(d.createdAt) ?? toMillis(d.dateTime),
-      };
-    },
-  );
-
-  const driverRequests: RawDriverRequest[] = driverReqSnap.docs.map(
-    (docSnap) => {
-      const d = docSnap.data();
-      const loc =
-        typeof d.location === "string" && d.location.trim()
-          ? d.location.trim()
-          : "";
-      if (loc) locationSet.add(loc);
-      const history = Array.isArray(d.reviewedByHistory)
-        ? d.reviewedByHistory
-        : [];
-      let lastReviewDateMs: number | null = null;
-      for (const item of history) {
-        const ms = toMillis(item?.dateTime ?? item?.date);
-        if (ms && (!lastReviewDateMs || ms > lastReviewDateMs)) {
-          lastReviewDateMs = ms;
-        }
-      }
-      return {
-        id: docSnap.id,
-        userId: typeof d.userId === "string" ? d.userId : undefined,
-        newFullName:
-          typeof d.newFullName === "string" ? d.newFullName : undefined,
-        location: loc,
-        active: Boolean(d.active),
-        aproved: Boolean(d.aproved),
-        reviewedCount: history.length,
-        lastReviewDateMs,
-      };
-    },
-  );
-
+  // Parse users first so we can map excluded test emails -> userIds reliably
+  const excludedTestUserIds = new Set<string>();
   const users: RawUserRecord[] = usersSnap.docs.map((docSnap) => {
     const d = docSnap.data();
     const loc =
@@ -443,6 +392,11 @@ export async function fetchAllDriverMetricsRaw(): Promise<RawMetricsDataset> {
         ? d.location.trim()
         : "";
     if (loc) locationSet.add(loc);
+    const emailNorm = normalizeEmail(d.email);
+    if (emailNorm && EXCLUDED_TEST_EMAILS.has(emailNorm)) {
+      excludedTestUserIds.add(docSnap.id);
+      if (typeof d.id === "string" && d.id) excludedTestUserIds.add(d.id);
+    }
     const fcmTokens = Array.isArray(d.fcmTokens)
       ? d.fcmTokens.filter(Boolean)
       : [];
@@ -475,6 +429,116 @@ export async function fetchAllDriverMetricsRaw(): Promise<RawMetricsDataset> {
       promoBalanceAmount: safeNumber(d.balanceWithExpiration?.balance?.amount),
     };
   });
+
+  // Filter out services requested by test emails or tagged with dev environment
+  const excludedServiceIds = new Set<string>();
+  let excludedByTestEmailCount = 0;
+  let excludedByDevTagCount = 0;
+  const driverServices: RawDriverService[] = [];
+
+  for (const docSnap of servicesSnap.docs) {
+    const d = docSnap.data();
+    const requesterUid =
+      typeof d.userId === "string" ? d.userId : d.requestUserData?.userId;
+    const requesterEmail = normalizeEmail(d.requestUserData?.email);
+
+    const isDev = isDevTagged(d);
+    const isTestRequester =
+      (requesterEmail && EXCLUDED_TEST_EMAILS.has(requesterEmail)) ||
+      (typeof requesterUid === "string" && excludedTestUserIds.has(requesterUid));
+
+    if (isDev || isTestRequester) {
+      excludedServiceIds.add(docSnap.id);
+      if (isDev) excludedByDevTagCount++;
+      if (isTestRequester) excludedByTestEmailCount++;
+      continue;
+    }
+
+    const loc =
+      typeof d.location === "string" && d.location.trim()
+        ? d.location.trim()
+        : "";
+    if (loc) locationSet.add(loc);
+    driverServices.push({
+      id: docSnap.id,
+      userId: requesterUid,
+      serviceUserId:
+        typeof d.serviceUserId === "string" ? d.serviceUserId : "",
+      location: loc,
+      isImmediate: d.isImmediate !== false,
+      isRequestActive: Boolean(d.isRequestActive),
+      accepted: Boolean(d.accepted),
+      started: Boolean(d.started),
+      finished: Boolean(d.finished),
+      canceled: Boolean(d.canceled),
+      canceledBy: typeof d.canceledBy === "string" ? d.canceledBy : undefined,
+      quickAssign: Boolean(d.quickAssign),
+      serviceUserOnTheWay: Boolean(d.serviceUserOnTheWay),
+      serviceUserArrived: Boolean(d.serviceUserArrived),
+      priceAmount: safeNumber(d.price?.amount),
+      paymentMethod:
+        typeof d.price?.method === "string" ? d.price.method : "cash",
+      createdAtMs: toMillis(d.createdAt),
+      acceptedAtMs: toMillis(d.acceptedAt),
+      startedAtMs: toMillis(d.startedAt),
+      finishedAtMs: toMillis(d.finishedAt),
+      canceledAtMs: toMillis(d.canceledAt),
+    });
+  }
+
+  // Exclude proposals linked to excluded services or tagged with dev
+  const driverProposals: RawDriverProposal[] = [];
+  for (const docSnap of proposalsSnap.docs) {
+    const d = docSnap.data();
+    const serviceId = typeof d.serviceId === "string" ? d.serviceId : undefined;
+    if (isDevTagged(d) || (serviceId && excludedServiceIds.has(serviceId))) {
+      continue;
+    }
+    driverProposals.push({
+      id: docSnap.id,
+      serviceId,
+      userServiceId:
+        typeof d.userServiceId === "string" ? d.userServiceId : undefined,
+      offeredAmount: safeNumber(d.offeredPrice?.amount ?? d.offeredPrice),
+      arrivedAt: safeNumber(d.arrivedAt),
+      canceled: Boolean(d.canceled),
+      rejected: Boolean(d.rejected),
+      createdAtMs: toMillis(d.createdAt) ?? toMillis(d.dateTime),
+    });
+  }
+
+  // Exclude dev-tagged driver applications
+  const driverRequests: RawDriverRequest[] = [];
+  for (const docSnap of driverReqSnap.docs) {
+    const d = docSnap.data();
+    if (isDevTagged(d)) continue;
+    const loc =
+      typeof d.location === "string" && d.location.trim()
+        ? d.location.trim()
+        : "";
+    if (loc) locationSet.add(loc);
+    const history = Array.isArray(d.reviewedByHistory)
+      ? d.reviewedByHistory
+      : [];
+    let lastReviewDateMs: number | null = null;
+    for (const item of history) {
+      const ms = toMillis(item?.dateTime ?? item?.date);
+      if (ms && (!lastReviewDateMs || ms > lastReviewDateMs)) {
+        lastReviewDateMs = ms;
+      }
+    }
+    driverRequests.push({
+      id: docSnap.id,
+      userId: typeof d.userId === "string" ? d.userId : undefined,
+      newFullName:
+        typeof d.newFullName === "string" ? d.newFullName : undefined,
+      location: loc,
+      active: Boolean(d.active),
+      aproved: Boolean(d.aproved),
+      reviewedCount: history.length,
+      lastReviewDateMs,
+    });
+  }
 
   const termsAcceptances: RawTermsAcceptance[] = termsSnap.docs.map(
     (docSnap) => {
@@ -514,6 +578,9 @@ export async function fetchAllDriverMetricsRaw(): Promise<RawMetricsDataset> {
     availableLocations: Array.from(locationSet).sort((a, b) =>
       a.localeCompare(b),
     ),
+    excludedServicesCount: excludedServiceIds.size,
+    excludedByTestEmailCount,
+    excludedByDevTagCount,
   };
 }
 

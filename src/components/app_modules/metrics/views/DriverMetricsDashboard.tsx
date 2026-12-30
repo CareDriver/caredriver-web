@@ -1366,6 +1366,15 @@ const DriverMetricsDashboard: React.FC<DriverMetricsDashboardProps> = ({
         conectados), <code>termsAcceptances</code> (ingresos con firma de
         términos) y <code>notifications</code> (tokens suscritos a alertas de
         conductor).
+        {dataset.excludedServicesCount > 0 && (
+          <div style={{ marginTop: 6, color: "#043c40", fontWeight: 600 }}>
+            Filtro de limpieza activo: se excluyeron automáticamente{" "}
+            {dataset.excludedServicesCount} solicitudes de prueba/dev (
+            {dataset.excludedByTestEmailCount} de cuentas de prueba y{" "}
+            {dataset.excludedByDevTagCount} marcadas como <code>dev</code>) junto
+            con sus propuestas asociadas.
+          </div>
+        )}
       </div>
     </div>
   );
